@@ -12,23 +12,35 @@ function cellText(value: unknown) {
 export class ExcelTeachingScheduleService {
   constructor(private readonly excelReaderService: ExcelReaderService) {}
 
-  getSubjectChoices(currentFile: Buffer) {
+  getSubjectChoices(currentFile: Buffer, previousFile: Buffer) {
     const current = this.readSchedule(currentFile, "tuần mới");
-    const subjectsSheet = current.workbook.Sheets["MonHoc"];
-    if (!subjectsSheet) {
-      throw new BadRequestException("File tuần mới không có sheet MonHoc.");
+    let choices = this.readSubjectChoices(current.workbook);
+    if (!choices.length) {
+      let previousWorkbook: XLSX.WorkBook;
+      try {
+        previousWorkbook = this.excelReaderService.readWorkbook(previousFile);
+      } catch {
+        throw new BadRequestException("Không đọc được danh sách môn học trong file tuần cũ.");
+      }
+      choices = this.readSubjectChoices(previousWorkbook);
     }
-    const rows = XLSX.utils.sheet_to_json<unknown[]>(subjectsSheet, { header: 1, blankrows: false });
-    const headerRow = rows.find((row) => row.some((value) => cellText(value) === "Tên môn học"));
-    if (!headerRow) {
-      throw new BadRequestException("Không tìm thấy cột Tên môn học trong sheet MonHoc.");
-    }
-    const column = headerRow.findIndex((value) => cellText(value) === "Tên môn học");
-    const choices = [...new Set(rows.slice(rows.indexOf(headerRow) + 1).map((row) => cellText(row[column])).filter(Boolean))];
     return {
-      subjects: [...new Set(current.lessons.map((lesson) => lesson.subject))],
+      lessons: [...new Map(current.lessons.map((lesson) => [lesson.key, {
+        subject: lesson.subject,
+        className: lesson.className,
+      }])).values()],
       choices,
     };
+  }
+
+  private readSubjectChoices(workbook: XLSX.WorkBook) {
+    const subjectsSheet = workbook.Sheets["MonHoc"];
+    if (!subjectsSheet) return [];
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(subjectsSheet, { header: 1, blankrows: false });
+    const headerRow = rows.find((row) => row.some((value) => cellText(value) === "Tên môn học"));
+    if (!headerRow) return [];
+    const column = headerRow.findIndex((value) => cellText(value) === "Tên môn học");
+    return [...new Set(rows.slice(rows.indexOf(headerRow) + 1).map((row) => cellText(row[column])).filter(Boolean))];
   }
 
   updatePeriods(previousFile: Buffer, currentFile: Buffer, format: "xls" | "xlsx", subjectMappings: Record<string, string> = {}) {
@@ -48,13 +60,14 @@ export class ExcelTeachingScheduleService {
     }
 
     for (const lesson of current.lessons) {
-      const lastPeriod = lastPeriods.get(lesson.key);
+      const newSubject = subjectMappings[lesson.key] || lesson.subject;
+      const mappedKey = JSON.stringify([newSubject.toUpperCase(), lesson.className.toUpperCase()]);
+      const lastPeriod = lastPeriods.get(mappedKey);
       if (lastPeriod === undefined) {
-        throw new BadRequestException(`Không tìm thấy tiết PPCT hợp lệ ở tuần cũ cho ${lesson.subject} – ${lesson.className}.`);
+        throw new BadRequestException(`Không tìm thấy tiết PPCT hợp lệ ở tuần cũ cho ${newSubject} – ${lesson.className}.`);
       }
       const period = lastPeriod + 1;
-      const newSubject = subjectMappings[lesson.subject];
-      if (newSubject) {
+      if (newSubject !== lesson.subject) {
         current.sheet[lesson.subjectAddress] = { ...current.sheet[lesson.subjectAddress], v: newSubject };
         delete current.sheet[lesson.subjectAddress].w;
       }
@@ -64,10 +77,20 @@ export class ExcelTeachingScheduleService {
       delete cell.h;
       delete cell.r;
       current.sheet[lesson.address] = cell;
-      lastPeriods.set(lesson.key, period);
+      lastPeriods.set(mappedKey, period);
     }
 
-    return XLSX.write(current.workbook, { type: "buffer", bookType: format, cellStyles: true }) as Buffer;
+    const currentRange = XLSX.utils.decode_range(current.sheet["!ref"]);
+    if (current.sheet["!cols"]) {
+      current.sheet["!cols"] = current.sheet["!cols"].slice(0, currentRange.e.c + 1);
+    }
+
+    return XLSX.write(current.workbook, {
+      type: "buffer",
+      bookType: format,
+      cellStyles: true,
+      compression: true,
+    }) as Buffer;
   }
 
   private readPeriod(sheet: XLSX.WorkSheet, address: string, label: string) {

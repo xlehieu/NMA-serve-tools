@@ -5,7 +5,7 @@ export const apiClient = axios.create({
 });
 
 export interface SubjectChoices {
-  subjects: string[];
+  lessons: { subject: string; className: string }[];
   choices: string[];
 }
 
@@ -16,9 +16,10 @@ export interface ConvertResult {
   downloadUrl?: string;
 }
 
-export async function getTeachingScheduleSubjects(file: File) {
+export async function getTeachingScheduleSubjects(input: { previousWeek: File; currentWeek: File }) {
   const form = new FormData();
-  form.set('currentWeek', file);
+  form.set('previousWeek', input.previousWeek);
+  form.set('currentWeek', input.currentWeek);
   const { data } = await apiClient.post<SubjectChoices>(
     '/excel/teaching-schedule/subjects',
     form

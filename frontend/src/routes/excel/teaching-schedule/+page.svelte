@@ -8,7 +8,7 @@
 
   let previousWeek: File | undefined = $state();
   let currentWeek: File | undefined = $state();
-  let subjects: string[] = $state([]);
+  let lessons: { subject: string; className: string }[] = $state([]);
   let choices: string[] = $state([]);
   let mappings: Record<string, string> = $state({});
 
@@ -16,21 +16,24 @@
   const updateMutation = createMutation({ mutationFn: updateTeachingSchedule });
 
   async function loadSubjects() {
-    subjects = [];
+    lessons = [];
     choices = [];
     mappings = {};
     $subjectsMutation.reset();
     $updateMutation.reset();
-    if (!currentWeek) return;
+    if (!previousWeek || !currentWeek) return;
 
-    const selectedFile = currentWeek;
+    const selectedFiles = { previousWeek, currentWeek };
     try {
-      const result = await $subjectsMutation.mutateAsync(selectedFile);
-      if (currentWeek !== selectedFile) return;
-      subjects = result.subjects;
+      const result = await $subjectsMutation.mutateAsync(selectedFiles);
+      if (previousWeek !== selectedFiles.previousWeek || currentWeek !== selectedFiles.currentWeek) return;
+      lessons = result.lessons;
       choices = result.choices;
       mappings = Object.fromEntries(
-        subjects.map((subject) => [subject, choices.includes(subject) ? subject : choices[0]])
+        result.lessons.map((lesson) => [
+          lessonKey(lesson.subject, lesson.className),
+          choices.includes(lesson.subject) ? lesson.subject : choices[0]
+        ])
       );
     } catch {
       // Lỗi được hiển thị từ $subjectsMutation.
@@ -62,6 +65,13 @@
     link.click();
     URL.revokeObjectURL(url);
   }
+
+  function lessonKey(subject: string, className: string) {
+    return JSON.stringify([
+      subject.trim().normalize('NFC').toUpperCase(),
+      className.trim().normalize('NFC').toUpperCase()
+    ]);
+  }
 </script>
 
 <h1 class="mb-2 text-3xl font-bold tracking-tight md:text-4xl">Cập nhật tiết PPCT</h1>
@@ -87,7 +97,10 @@
         type="file"
         accept=".xls,.xlsx"
         required
-        onchange={(event) => previousWeek = event.currentTarget.files?.[0]}
+        onchange={(event) => {
+          previousWeek = event.currentTarget.files?.[0];
+          loadSubjects();
+        }}
       />
     </label>
     <label class="grid gap-2 text-sm font-semibold">
@@ -110,13 +123,17 @@
     <p class="flex items-center gap-2 text-sm" role="status"><span class="loading loading-spinner loading-xs"></span> Đang đọc danh sách môn học…</p>
   {/if}
 
-  {#if subjects.length}
+  {#if previousWeek && currentWeek && !$subjectsMutation.isPending && choices.length === 0}
+    <p class="text-sm text-warning" role="status">Không tìm thấy danh sách tên môn trong sheet MonHoc của hai tệp.</p>
+  {/if}
+
+  {#if lessons.length}
     <div class="grid gap-4 pt-2">
       <h2 class="m-0 text-xl font-semibold">Đổi tên môn học</h2>
-      {#each subjects as subject}
+      {#each lessons as lesson}
         <label class="grid gap-2 text-sm font-semibold">
-          Đổi tên môn cho {subject}
-          <select class="select" bind:value={mappings[subject]}>
+          Đổi tên môn cho {lesson.className} – {lesson.subject}
+          <select class="select" bind:value={mappings[lessonKey(lesson.subject, lesson.className)]}>
             {#each choices as choice}
               <option value={choice}>{choice}</option>
             {/each}

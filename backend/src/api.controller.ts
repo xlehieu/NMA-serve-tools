@@ -74,15 +74,19 @@ export class ApiController {
   }
 
   @Post("excel/teaching-schedule/subjects")
-  @UseInterceptors(FileFieldsInterceptor([{ name: "currentWeek", maxCount: 1 }], {
+  @UseInterceptors(FileFieldsInterceptor([
+    { name: "previousWeek", maxCount: 1 },
+    { name: "currentWeek", maxCount: 1 },
+  ], {
     limits: { fileSize: 10 * 1024 * 1024 },
   }))
   getTeachingScheduleSubjects(
-    @UploadedFiles() files: { currentWeek?: Express.Multer.File[] },
+    @UploadedFiles() files: { previousWeek?: Express.Multer.File[]; currentWeek?: Express.Multer.File[] },
   ) {
+    const previous = files?.previousWeek?.[0];
     const file = files?.currentWeek?.[0];
-    if (!file) throw new BadRequestException("Chọn file Excel tuần mới.");
-    return this.teachingScheduleService.getSubjectChoices(file.buffer);
+    if (!previous || !file) throw new BadRequestException("Chọn đủ file Excel tuần cũ và tuần mới.");
+    return this.teachingScheduleService.getSubjectChoices(file.buffer, previous.buffer);
   }
 
   @Post("excel/teaching-schedule")
