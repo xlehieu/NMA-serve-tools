@@ -4,6 +4,7 @@
   "description": "Tool cá nhân: convert hàng loạt file .docx sang .pdf bằng NestJS + LibreOffice",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "node --require ts-node/register --test test/*.test.cjs",
     "start": "node dist/main.js",
     "start:dev": "ts-node-dev --respawn src/main.ts",
     "cli": "ts-node src/cli.ts"

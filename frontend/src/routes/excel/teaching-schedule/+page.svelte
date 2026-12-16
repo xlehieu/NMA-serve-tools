@@ -32,7 +32,7 @@
       mappings = Object.fromEntries(
         result.lessons.map((lesson) => [
           lessonKey(lesson.subject, lesson.className),
-          choices.includes(lesson.subject) ? lesson.subject : choices[0]
+          lesson.subject
         ])
       );
     } catch {
@@ -71,6 +71,11 @@
       subject.trim().normalize('NFC').toUpperCase(),
       className.trim().normalize('NFC').toUpperCase()
     ]);
+  }
+
+  function isSuggestedSubject(choice: string, subject: string) {
+    const currentSubject = subject.trim().normalize('NFC').toLocaleLowerCase('vi');
+    return currentSubject.length > 0 && choice.normalize('NFC').toLocaleLowerCase('vi').includes(currentSubject);
   }
 </script>
 
@@ -134,8 +139,11 @@
         <label class="grid gap-2 text-sm font-semibold">
           Đổi tên môn cho {lesson.className} – {lesson.subject}
           <select class="select" bind:value={mappings[lessonKey(lesson.subject, lesson.className)]}>
+            {#if !choices.includes(lesson.subject)}
+              <option value={lesson.subject}>{lesson.subject} (môn hiện tại)</option>
+            {/if}
             {#each choices as choice}
-              <option value={choice}>{choice}</option>
+              <option value={choice} class:suggested-subject={isSuggestedSubject(choice, lesson.subject)}>{choice}</option>
             {/each}
           </select>
         </label>
@@ -150,3 +158,10 @@
     {$updateMutation.isPending ? 'Đang xử lý…' : 'Cập nhật và tải Excel'}
   </button>
 </form>
+
+<style>
+  option.suggested-subject {
+    background-color: #dbeafe;
+    color: #1e40af;
+  }
+</style>

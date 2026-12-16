@@ -52,7 +52,27 @@ export class ExcelReaderService {
   }
 
   readWorkbook(buffer: Buffer) {
-    return XLSX.read(buffer, { type: "buffer", cellDates: true, cellStyles: true });
+    const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true, cellStyles: true });
+    for (const sheetName of workbook.SheetNames) {
+      const sheet = workbook.Sheets[sheetName];
+      let range = sheet["!ref"] ? XLSX.utils.decode_range(sheet["!ref"]) : undefined;
+      // Some exports declare a smaller dimension than their actual cells.
+      // Both sheet_to_json and XLSX.write use !ref, so include every stored cell.
+      for (const address of Object.keys(sheet)) {
+        if (!/^[A-Z]+[1-9]\d*$/.test(address)) continue;
+        const cell = XLSX.utils.decode_cell(address);
+        if (!range) {
+          range = { s: { ...cell }, e: { ...cell } };
+        } else {
+          range.s.r = Math.min(range.s.r, cell.r);
+          range.s.c = Math.min(range.s.c, cell.c);
+          range.e.r = Math.max(range.e.r, cell.r);
+          range.e.c = Math.max(range.e.c, cell.c);
+        }
+      }
+      if (range) sheet["!ref"] = XLSX.utils.encode_range(range);
+    }
+    return workbook;
   }
 
   /**
